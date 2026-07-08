@@ -1,0 +1,20 @@
+# Node
+node_modules/
+dist/
+npm-debug.log*
+yarn-error.log*
+
+# Env
+.env
+
+# Prisma
+prisma/*.db
+prisma/*.db-journal
+
+# data / build artifacts
+*.log
+
+# editor / os
+.idea/
+.vscode/
+.DS_Store
