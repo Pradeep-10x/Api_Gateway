@@ -1,0 +1,182 @@
+// Prisma schema — Node/Express port of the Django API Gateway.
+// Table/column names are mapped to snake_case to mirror the original schema.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Email-login user. Also acts as the API *consumer* / tenant that owns
+/// API keys and rate-limit policies.
+model User {
+  id           Int       @id @default(autoincrement())
+  email        String    @unique
+  password     String
+  firstName    String    @default("") @map("first_name")
+  lastName     String    @default("") @map("last_name")
+  organization String    @default("")
+  isActive     Boolean   @default(true) @map("is_active")
+  isStaff      Boolean   @default(false) @map("is_staff")
+  isSuperuser  Boolean   @default(false) @map("is_superuser")
+  lastLogin    DateTime? @map("last_login")
+  dateJoined   DateTime  @default(now()) @map("date_joined")
+
+  apiKeys           ApiKey[]
+  rateLimitPolicies RateLimitPolicy[]
+  requestLogs       RequestLog[]
+
+  @@map("accounts_user")
+}
+
+/// A hashed API key owned by a consumer. The raw secret is only shown once.
+model ApiKey {
+  id         Int       @id @default(autoincrement())
+  ownerId    Int       @map("owner_id")
+  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name       String
+  prefix     String
+  hashedKey  String    @unique @map("hashed_key")
+  scopes     Json      @default("[]")
+  isActive   Boolean   @default(true) @map("is_active")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  expiresAt  DateTime? @map("expires_at")
+
+  requestLogs RequestLog[]
+
+  @@index([prefix])
+  @@index([hashedKey])
+  @@map("apikeys_apikey")
+}
+
+/// An upstream backend the gateway forwards traffic to.
+model Service {
+  id             Int      @id @default(autoincrement())
+  name           String
+  slug           String   @unique
+  baseUrl        String   @map("base_url")
+  isActive       Boolean  @default(true) @map("is_active")
+  timeoutSeconds Int      @default(30) @map("timeout_seconds")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  routes Route[]
+
+  @@map("gateway_service")
+}
+
+/// Maps an incoming path prefix (under /gw/) onto a Service.
+model Route {
+  id           Int      @id @default(autoincrement())
+  serviceId    Int      @map("service_id")
+  service      Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  pathPrefix   String   @unique @map("path_prefix")
+  methods      Json     @default("[]")
+  stripPrefix  Boolean  @default(true) @map("strip_prefix")
+  authRequired Boolean  @default(true) @map("auth_required")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  rateLimitPolicies RateLimitPolicy[]
+  requestLogs       RequestLog[]
+  stats             RequestStat[]
+
+  @@map("gateway_route")
+}
+
+/// A rate-limit rule, keyed per scope.
+model RateLimitPolicy {
+  id            Int      @id @default(autoincrement())
+  name          String
+  scope         String
+  algorithm     String   @default("token_bucket")
+  limit         Int
+  windowSeconds Int      @map("window_seconds")
+  burst         Int?
+  routeId       Int?     @map("route_id")
+  route         Route?   @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  consumerId    Int?     @map("consumer_id")
+  consumer      User?    @relation(fields: [consumerId], references: [id], onDelete: Cascade)
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  @@map("ratelimit_ratelimitpolicy")
+}
+
+/// One row per request that hit the gateway. Written asynchronously.
+model RequestLog {
+  id            Int      @id @default(autoincrement())
+  consumerId    Int?     @map("consumer_id")
+  consumer      User?    @relation(fields: [consumerId], references: [id], onDelete: SetNull)
+  apiKeyId      Int?     @map("api_key_id")
+  apiKey        ApiKey?  @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  routeId       Int?     @map("route_id")
+  route         Route?   @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  method        String
+  path          String
+  statusCode    Int      @map("status_code")
+  latencyMs     Int      @default(0) @map("latency_ms")
+  ip            String?
+  userAgent     String   @default("") @map("user_agent")
+  responseBytes Int      @default(0) @map("response_bytes")
+  rateLimited   Boolean  @default(false) @map("rate_limited")
+  createdAt     DateTime @map("created_at")
+
+  @@index([createdAt])
+  @@index([consumerId, createdAt])
+  @@index([routeId, createdAt])
+  @@index([statusCode])
+  @@map("analytics_requestlog")
+}
+
+/// Hourly rollup used by the dashboard so charts don't scan raw logs.
+model RequestStat {
+  id               Int      @id @default(autoincrement())
+  bucket           DateTime
+  routeId          Int?     @map("route_id")
+  route            Route?   @relation(fields: [routeId], references: [id], onDelete: Cascade)
+  total            Int      @default(0)
+  errorCount       Int      @default(0) @map("error_count")
+  rateLimitedCount Int      @default(0) @map("rate_limited_count")
+  avgLatencyMs     Float    @default(0) @map("avg_latency_ms")
+  p95LatencyMs     Int      @default(0) @map("p95_latency_ms")
+
+  @@index([bucket])
+  @@map("analytics_requeststat")
+}
+
+/// A heuristic evaluated by the periodic sweep against recent request logs.
+model AbuseRule {
+  id            Int      @id @default(autoincrement())
+  name          String
+  ruleType      String   @map("rule_type")
+  threshold     Int
+  windowMinutes Int      @default(5) @map("window_minutes")
+  blockMinutes  Int      @default(15) @map("block_minutes")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  blocks BlockEntry[]
+
+  @@map("abuse_abuserule")
+}
+
+/// An active or historical block on a consumer, API key, or IP.
+model BlockEntry {
+  id           Int        @id @default(autoincrement())
+  subjectType  String     @map("subject_type")
+  subjectValue String     @map("subject_value")
+  reason       String
+  ruleId       Int?       @map("rule_id")
+  rule         AbuseRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  isActive     Boolean    @default(true) @map("is_active")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  expiresAt    DateTime?  @map("expires_at")
+
+  @@index([subjectType, subjectValue, isActive])
+  @@map("abuse_blockentry")
+}
