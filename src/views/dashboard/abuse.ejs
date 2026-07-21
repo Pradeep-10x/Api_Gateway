@@ -1,0 +1,9 @@
+<%- include('_head', { title: 'Abuse & Blocks · API Gateway' }) %>
+  <div class="panel">
+    <h2>Active blocks</h2>
+    <div id="blocks">
+      <%- include('_blocks_table', { blocks: blocks }) %>
+    </div>
+  </div>
+  <p><a href="/dashboard/" style="color:#38bdf8;">← Back to overview</a></p>
+<%- include('_foot') %>

@@ -1,0 +1,31 @@
+<%
+  const subjectLabels = { consumer: 'Consumer', api_key: 'API key', ip: 'IP address' };
+%>
+<table>
+  <thead>
+    <tr><th>Subject</th><th>Value</th><th>Reason</th><th>Expires</th><th></th></tr>
+  </thead>
+  <tbody>
+    <% if (blocks.length) { %>
+      <% blocks.forEach(function(b) { %>
+        <tr>
+          <td><span class="pill err"><%= subjectLabels[b.subjectType] || b.subjectType %></span></td>
+          <td><%= b.subjectValue %></td>
+          <td><%= b.reason %></td>
+          <td><%= b.expiresAt ? new Date(b.expiresAt).toTimeString().slice(0, 8) : 'permanent' %></td>
+          <td>
+            <button
+              hx-post="/dashboard/abuse/<%= b.id %>/unblock/"
+              hx-target="#blocks"
+              hx-swap="innerHTML"
+              style="background:#334155;color:#f1f5f9;border:none;padding:4px 10px;border-radius:6px;cursor:pointer;">
+              Unblock
+            </button>
+          </td>
+        </tr>
+      <% }) %>
+    <% } else { %>
+      <tr><td colspan="5">No active blocks. 🎉</td></tr>
+    <% } %>
+  </tbody>
+</table>

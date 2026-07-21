@@ -1,0 +1,25 @@
+<table>
+  <thead>
+    <tr><th>Time</th><th>Method</th><th>Path</th><th>Status</th><th>Latency</th><th>Consumer</th></tr>
+  </thead>
+  <tbody>
+    <% if (logs.length) { %>
+      <% logs.forEach(function(log) { %>
+        <tr>
+          <td><%= new Date(log.createdAt).toTimeString().slice(0, 8) %></td>
+          <td><%= log.method %></td>
+          <td><%= (log.path || '').length > 48 ? log.path.slice(0, 48) + '…' : log.path %></td>
+          <td>
+            <% if (log.rateLimited) { %><span class="pill warn">429</span>
+            <% } else if (log.statusCode >= 400) { %><span class="pill err"><%= log.statusCode %></span>
+            <% } else { %><span class="pill ok"><%= log.statusCode %></span><% } %>
+          </td>
+          <td><%= log.latencyMs %> ms</td>
+          <td><%= log.consumer ? log.consumer.email : '—' %></td>
+        </tr>
+      <% }) %>
+    <% } else { %>
+      <tr><td colspan="6">No requests recorded yet.</td></tr>
+    <% } %>
+  </tbody>
+</table>

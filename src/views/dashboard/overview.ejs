@@ -1,0 +1,68 @@
+<%- include('_head', { title: 'Overview · API Gateway' }) %>
+  <div class="cards">
+    <div class="card"><div class="label">Requests (<%= hours %>h)</div><div class="value"><%= metrics.total %></div></div>
+    <div class="card"><div class="label">Error rate</div><div class="value <%= metrics.error_rate ? 'err' : '' %>"><%= metrics.error_rate %>%</div></div>
+    <div class="card"><div class="label">Rate limited (429)</div><div class="value"><%= metrics.rate_limited %></div></div>
+    <div class="card"><div class="label">Avg latency</div><div class="value"><%= metrics.avg_latency_ms %> ms</div></div>
+    <div class="card"><div class="label">p95 latency</div><div class="value"><%= metrics.p95_latency_ms %> ms</div></div>
+  </div>
+
+  <div class="panel">
+    <h2>Traffic — requests &amp; errors per hour</h2>
+    <canvas id="trafficChart" height="80"></canvas>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>Top consumers</h2>
+      <table>
+        <thead><tr><th>Consumer</th><th>Requests</th><th>Errors</th></tr></thead>
+        <tbody>
+          <% if (top_consumers.length) { %>
+            <% top_consumers.forEach(function(c) { %>
+              <tr><td><%= c.email %></td><td><%= c.total %></td><td><%= c.errors %></td></tr>
+            <% }) %>
+          <% } else { %><tr><td colspan="3">No traffic yet.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <h2>Top routes</h2>
+      <table>
+        <thead><tr><th>Route</th><th>Requests</th><th>Errors</th><th>Avg ms</th></tr></thead>
+        <tbody>
+          <% if (top_routes.length) { %>
+            <% top_routes.forEach(function(r) { %>
+              <tr><td><%= r.path_prefix %></td><td><%= r.total %></td><td><%= r.errors %></td><td><%= r.avg_latency %></td></tr>
+            <% }) %>
+          <% } else { %><tr><td colspan="4">No traffic yet.</td></tr><% } %>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Live requests</h2>
+    <div hx-get="/dashboard/logs/" hx-trigger="load, every 5s" hx-swap="innerHTML">
+      Loading…
+    </div>
+  </div>
+
+  <script>
+    const ctx = document.getElementById('trafficChart');
+    new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: <%- chart_labels %>,
+        datasets: [
+          { label: 'Requests', data: <%- chart_totals %>, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,.15)', fill: true, tension: .3 },
+          { label: 'Errors', data: <%- chart_errors %>, borderColor: '#f87171', backgroundColor: 'rgba(248,113,113,.15)', fill: true, tension: .3 }
+        ]
+      },
+      options: {
+        plugins: { legend: { labels: { color: '#cbd5e1' } } },
+        scales: { x: { ticks: { color: '#94a3b8' } }, y: { ticks: { color: '#94a3b8' }, beginAtZero: true } }
+      }
+    });
+  </script>
+<%- include('_foot') %>
