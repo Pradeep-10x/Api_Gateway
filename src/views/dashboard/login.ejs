@@ -1,0 +1,10 @@
+<%- include('_head', { title: 'Login · API Gateway' }) %>
+  <form class="login" method="post" action="/dashboard/login">
+    <h2 style="margin-top:0;">Staff sign in</h2>
+    <% if (error) { %><p class="error"><%= error %></p><% } %>
+    <input type="hidden" name="next" value="<%= next %>">
+    <input type="email" name="email" placeholder="email" autocomplete="username" required>
+    <input type="password" name="password" placeholder="password" autocomplete="current-password" required>
+    <button type="submit">Sign in</button>
+  </form>
+<%- include('_foot') %>
