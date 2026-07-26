@@ -6,7 +6,6 @@ machines), **rate-limits** each consumer using atomic Redis Lua scripts (token b
 window), **proxies** the request upstream, **logs** it asynchronously, and feeds an **analytics
 dashboard** and an **abuse-detection** engine.
 
-> This is a Node/Express port of an original Django implementation.
 
 ## Architecture
 
@@ -31,18 +30,6 @@ dashboard** and an **abuse-detection** engine.
 **Stack:** Node 22 · Express 4 · TypeScript · Prisma + PostgreSQL 16 · Redis 7 · BullMQ · JWT
 (jsonwebtoken) · bcryptjs · ioredis · EJS + HTMX + Chart.js · Docker Compose.
 
-### Django → Node mapping
-
-| Django (original)                       | Node port                                             |
-|-----------------------------------------|-------------------------------------------------------|
-| DRF views / viewsets                    | Express routers (`src/modules/*/**.routes.ts`)        |
-| Django ORM + migrations                 | Prisma (`prisma/schema.prisma`, `prisma migrate`)     |
-| SimpleJWT                               | `jsonwebtoken` (`src/modules/accounts/jwt.ts`)        |
-| API-key auth backend                    | `optionalAuth` middleware + `apikey.service.ts`       |
-| Redis Lua limiter                       | Same Lua, run via ioredis (`src/modules/ratelimit`)   |
-| Celery task + Beat schedule             | BullMQ queue + repeatable jobs (`src/worker.ts`)      |
-| Django templates (HTMX dashboard)       | EJS views (`src/views/dashboard/`)                    |
-| Django admin                            | `npx prisma studio` (CRUD for services/routes/etc.)   |
 
 ## Quick start (Docker)
 
@@ -94,8 +81,7 @@ npm run dev:worker        # in another terminal: BullMQ worker + scheduled jobs
 ## Rate limiting (the interesting part)
 
 Both algorithms run as **atomic Lua scripts inside Redis**
-([`src/modules/ratelimit/lua/`](src/modules/ratelimit/lua/)) — byte-for-byte the same scripts as the
-original Django app, so each limit check is a single round-trip and the read-modify-write can't race
+([`src/modules/ratelimit/lua/`](src/modules/ratelimit/lua/)) — byte-for-byte, so each limit check is a single round-trip and the read-modify-write can't race
 across concurrent gateway workers.
 
 **Token bucket** stores `{tokens, ts}` and refills lazily based on elapsed time — permitting short
@@ -115,9 +101,9 @@ auth (API key / JWT) → blocklist check (Redis) → rate limit (Redis Lua)
 Logging is enqueued to BullMQ so the proxy hot path never blocks on a DB write; the worker rolls raw
 logs into hourly `RequestStat` rows for the dashboard (every 5m) and runs the abuse sweep (every 2m).
 
-## Notes / caveats vs. the Django original
+## Notes 
 
-- **Admin UI**: Django admin is replaced by Prisma Studio for CRUD on services, routes, policies and
+- **Admin UI**: Prisma Studio for CRUD on services, routes, policies and
   rules. The read-only dashboards (overview, live logs, active blocks) are ported to EJS.
 - **Sessions**: the dashboard uses an in-memory session store by default — fine for a single
   process/dev. For multi-instance production, back `express-session` with Redis.
