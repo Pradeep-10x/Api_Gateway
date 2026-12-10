@@ -60,7 +60,7 @@ async function bucket(
 ): Promise<RateLimitResult> {
   const refillRate = limit / windowSeconds;
   const now = Date.now() / 1000;
-  const ttl = Math.floor(windowSeconds * 2) + 1;
+  const ttl = Math.ceil(capacity / refillRate) + 1;
   const [allowed, remaining, retryMs] = await client.tokenBucket(
     key,
     capacity,

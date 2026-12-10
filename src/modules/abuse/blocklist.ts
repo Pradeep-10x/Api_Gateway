@@ -91,10 +91,11 @@ export async function checkBlocked(req: Request): Promise<BlockHit | null> {
     pipe.get(redisKey(subjectType, value));
   }
   const results = await pipe.exec();
-  if (!results) return null;
+  if (!results) throw new Error("Block lookup interrupted");
 
   for (let i = 0; i < candidates.length; i++) {
-    const [, reason] = results[i];
+    const [error, reason] = results[i];
+    if (error) throw error;
     if (reason != null) {
       const [subjectType, subjectValue] = candidates[i];
       return { subjectType, subjectValue, reason: String(reason) };

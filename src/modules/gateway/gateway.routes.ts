@@ -6,14 +6,13 @@ import { enforce } from "../ratelimit/enforcement";
 import { checkBlocked } from "../abuse/blocklist";
 import { recordRequest } from "../analytics/recording";
 
-// Response headers we must not copy back verbatim: axios already decoded the
-// body, so the upstream's encoding/length no longer applies.
-const STRIP_RESPONSE_HEADERS = new Set([...HOP_BY_HOP, "content-encoding", "content-length"]);
+// Relay encoded bytes and let Node frame the response.
+const STRIP_RESPONSE_HEADERS = new Set([...HOP_BY_HOP, "content-length"]);
 
 export const gatewayRouter = Router();
 
 // Never parse the body — the proxy forwards raw bytes.
-const rawBody = raw({ type: "*/*", limit: "25mb" });
+const rawBody = raw({ type: () => true, inflate: false, limit: "25mb" });
 
 function captureRaw(req: Request, _res: Response, next: () => void): void {
   req.rawBody = Buffer.isBuffer(req.body) ? req.body : undefined;
@@ -22,7 +21,12 @@ function captureRaw(req: Request, _res: Response, next: () => void): void {
 
 async function handleProxy(req: Request, res: Response): Promise<void> {
   const start = process.hrtime.bigint();
-  const path = "/" + (req.params[0] ?? "");
+  // Express has decoded route parameters. Keep encoded delimiters intact upstream.
+  const path = req.path.slice("/gw".length) || "/";
+  if (path.split("/").some(segment => /^([.]|%2e){1,2}$/i.test(segment)) || /%2f|%5c|\\/i.test(path)) {
+    res.status(400).json({ detail: "Ambiguous gateway path." });
+    return;
+  }
   const route = await proxy.matchRoute(path);
 
   const { rateLimited, responseBytes } = await dispatch(req, res, route, path);
@@ -74,15 +78,19 @@ async function dispatch(
   try {
     const upstream = await proxy.forward(route, req, fullPath);
     res.status(upstream.status);
+    const excluded = new Set(STRIP_RESPONSE_HEADERS);
+    for (const token of String(upstream.headers.connection ?? "").split(",")) {
+      excluded.add(token.trim().toLowerCase());
+    }
     for (const [key, value] of Object.entries(upstream.headers)) {
-      if (!STRIP_RESPONSE_HEADERS.has(key.toLowerCase()) && value !== undefined) {
-        res.set(key, String(value));
+      if (!excluded.has(key.toLowerCase()) && value !== undefined) {
+        res.set(key, Array.isArray(value) ? value : String(value));
       }
     }
     res.set("X-Gateway-Upstream", route.service.slug);
     res.set(decision.headers);
     const body = Buffer.from(upstream.data);
-    res.send(body);
+    res.end(body);
     return { rateLimited: false, responseBytes: body.length };
   } catch (err) {
     const ax = err as AxiosError;
@@ -95,6 +103,6 @@ async function dispatch(
   }
 }
 
-gatewayRouter.all(/^\/gw(?:\/(.*))?$/, rawBody, captureRaw, (req, res) => {
-  void handleProxy(req, res);
+gatewayRouter.all(/^\/gw(?:\/(.*))?$/, rawBody, captureRaw, (req, res, next) => {
+  void handleProxy(req, res).catch(next);
 });

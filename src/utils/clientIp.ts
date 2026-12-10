@@ -1,8 +1,6 @@
 import type { Request } from "express";
 
-/** First hop of X-Forwarded-For, else the socket peer. Mirrors the Django helper. */
+/** Express resolves the address using the configured trusted proxies. */
 export function clientIp(req: Request): string {
-  const xff = req.header("x-forwarded-for");
-  if (xff) return xff.split(",")[0].trim();
-  return req.socket.remoteAddress ?? "";
+  return req.ip ?? req.socket.remoteAddress ?? "";
 }

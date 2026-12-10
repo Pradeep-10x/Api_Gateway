@@ -17,7 +17,7 @@ export function recordRequest(
     apiKeyId: req.apiKey?.id ?? null,
     routeId: route?.id ?? null,
     method: req.method,
-    path: req.originalUrl,
+    path: req.originalUrl.split("?", 1)[0].slice(0, 500),
     statusCode: opts.statusCode,
     latencyMs: opts.latencyMs,
     ip: clientIp(req) || null,

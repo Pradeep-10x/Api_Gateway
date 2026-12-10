@@ -18,6 +18,7 @@ export const HOP_BY_HOP = new Set([
   "proxy-authenticate",
   "proxy-authorization",
   "te",
+  "trailer",
   "trailers",
   "transfer-encoding",
   "upgrade",
@@ -73,16 +74,20 @@ export function buildUpstreamUrl(route: RouteWithService, path: string, queryStr
 
 export function buildForwardHeaders(req: Request, consumerId: number | null): Record<string, string> {
   const headers: Record<string, string> = {};
+  const skip = new Set([
+    ...HOP_BY_HOP, "host", "content-length", "authorization", "x-api-key",
+    "x-gateway-consumer", "forwarded", "x-real-ip", "cookie",
+    ...(req.headers.connection ?? "").toLowerCase().split(",").map(token => token.trim()),
+  ]);
   for (const [name, value] of Object.entries(req.headers)) {
     if (value === undefined) continue;
     const lower = name.toLowerCase();
-    if (HOP_BY_HOP.has(lower) || lower === "host") continue;
+    if (skip.has(lower) || lower.startsWith("x-forwarded-")) continue;
     headers[name] = Array.isArray(value) ? value.join(", ") : value;
   }
 
   const ip = clientIp(req);
-  const existingXff = headers["x-forwarded-for"] ?? headers["X-Forwarded-For"];
-  headers["X-Forwarded-For"] = existingXff ? `${existingXff}, ${ip}` : ip;
+  headers["X-Forwarded-For"] = ip;
   headers["X-Forwarded-Proto"] = req.secure ? "https" : "http";
   if (consumerId) headers["X-Gateway-Consumer"] = String(consumerId);
   return headers;
@@ -109,6 +114,7 @@ export async function forward(
     maxRedirects: 0,
     responseType: "arraybuffer",
     validateStatus: () => true, // never throw on 4xx/5xx; we relay them
-    decompress: true,
+    decompress: false,
+    maxContentLength: 25 * 1024 * 1024,
   });
 }
