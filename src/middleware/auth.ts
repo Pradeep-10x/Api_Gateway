@@ -28,7 +28,7 @@ export async function optionalAuth(req: Request, res: Response, next: NextFuncti
         res.status(401).json({ detail: "Invalid API key." });
         return;
       }
-      if (!isValid(key)) {
+      if (!key.owner.isActive || !isValid(key)) {
         res.status(401).json({ detail: "API key is inactive or expired." });
         return;
       }

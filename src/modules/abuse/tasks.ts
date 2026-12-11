@@ -26,7 +26,7 @@ function ruleSpec(ruleType: string): Spec | null {
     case RuleType.ERROR_SPIKE:
       return { extra: { statusCode: { gte: 400 } }, groupField: "consumerId", subjectType: Subject.CONSUMER };
     case RuleType.CREDENTIAL_STUFFING:
-      return { extra: { statusCode: 401 }, groupField: "ip", subjectType: Subject.IP };
+      return { extra: { statusCode: 401, path: { in: ["/api/auth/token", "/api/auth/token/", "/dashboard/login", "/dashboard/login/"] } }, groupField: "ip", subjectType: Subject.IP };
     case RuleType.RATE_LIMIT_ABUSE:
       return { extra: { rateLimited: true }, groupField: "consumerId", subjectType: Subject.CONSUMER };
     default:

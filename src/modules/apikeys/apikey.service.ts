@@ -27,9 +27,9 @@ export async function createKey(opts: {
   name: string;
   scopes?: unknown[];
   expiresAt?: Date | null;
-}): Promise<{ instance: ApiKey; raw: string }> {
+}, db: Pick<typeof prisma, "apiKey"> = prisma): Promise<{ instance: ApiKey; raw: string }> {
   const raw = `${KEY_PREFIX}_${generateSecret()}`;
-  const instance = await prisma.apiKey.create({
+  const instance = await db.apiKey.create({
     data: {
       ownerId: opts.ownerId,
       name: opts.name,

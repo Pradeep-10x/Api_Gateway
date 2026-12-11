@@ -9,6 +9,7 @@ interface TokenPayload {
   token_type: "access" | "refresh";
   user_id: number;
   jti: string;
+  exp?: number;
 }
 
 function sign(userId: number, type: "access" | "refresh", ttlSeconds: number): string {

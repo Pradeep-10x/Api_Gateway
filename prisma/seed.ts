@@ -91,7 +91,6 @@ async function main() {
   });
 
   // Fresh API key each run so the demo always prints a usable secret.
-  await prisma.apiKey.deleteMany({ where: { ownerId: consumer.id } });
   const { raw } = await createKey({ ownerId: consumer.id, name: "demo-key" });
 
   console.log("\nDemo data ready.\n");
