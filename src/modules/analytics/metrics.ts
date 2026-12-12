@@ -1,6 +1,5 @@
 /** Aggregation helpers for the dashboard. */
 import { prisma } from "../../config/prisma";
-import { percentile } from "./tasks";
 
 function windowStart(hours: number): Date {
   return new Date(Date.now() - hours * 3600_000);
@@ -17,23 +16,30 @@ export interface OverviewMetrics {
 
 export async function overviewMetrics(hours = 24): Promise<OverviewMetrics> {
   const since = windowStart(hours);
-  const where = { createdAt: { gte: since } };
-
-  const [total, errors, rateLimited, avg, latencies] = await Promise.all([
-    prisma.requestLog.count({ where }),
-    prisma.requestLog.count({ where: { ...where, statusCode: { gte: 400 } } }),
-    prisma.requestLog.count({ where: { ...where, rateLimited: true } }),
-    prisma.requestLog.aggregate({ where, _avg: { latencyMs: true } }),
-    prisma.requestLog.findMany({ where, select: { latencyMs: true } }),
-  ]);
-
+  const [row] = await prisma.$queryRaw<Array<{
+    total: bigint;
+    errors: bigint;
+    limited: bigint;
+    average: number;
+    p95: number;
+  }>>`
+    SELECT count(*) AS total,
+           count(*) FILTER (WHERE status_code >= 400) AS errors,
+           count(*) FILTER (WHERE rate_limited) AS limited,
+           coalesce(avg(latency_ms), 0)::float8 AS average,
+           coalesce(percentile_disc(0.95) WITHIN GROUP (ORDER BY latency_ms), 0) AS p95
+    FROM analytics_requestlog
+    WHERE created_at >= (${since}::timestamptz AT TIME ZONE 'UTC')
+  `;
+  const total = Number(row.total);
+  const errors = Number(row.errors);
   return {
     total,
     errors,
-    error_rate: total ? Math.round((errors / total) * 100 * 10) / 10 : 0,
-    rate_limited: rateLimited,
-    avg_latency_ms: Math.round((avg._avg.latencyMs ?? 0) * 10) / 10,
-    p95_latency_ms: percentile(latencies.map((l) => l.latencyMs), 95),
+    error_rate: total ? Math.round(errors / total * 1000) / 10 : 0,
+    rate_limited: Number(row.limited),
+    avg_latency_ms: Math.round(row.average * 10) / 10,
+    p95_latency_ms: row.p95,
   };
 }
 
@@ -46,7 +52,7 @@ export interface HourPoint {
 /** Requests + errors per hour from the RequestStat rollup, filling gaps. */
 export async function hourlySeries(hours = 24): Promise<HourPoint[]> {
   const since = windowStart(hours);
-  since.setMinutes(0, 0, 0);
+  since.setUTCMinutes(0, 0, 0);
 
   const stats = await prisma.requestStat.findMany({ where: { bucket: { gte: since } } });
   const perBucket = new Map<number, { total: number; errors: number }>();
@@ -83,7 +89,7 @@ export async function topConsumers(hours = 24, n = 10) {
            count(*) FILTER (WHERE l.status_code >= 400) AS errors
     FROM analytics_requestlog l
     JOIN accounts_user u ON u.id = l.consumer_id
-    WHERE l.created_at >= ${since} AND l.consumer_id IS NOT NULL
+    WHERE l.created_at >= (${since}::timestamptz AT TIME ZONE 'UTC') AND l.consumer_id IS NOT NULL
     GROUP BY u.email
     ORDER BY total DESC
     LIMIT ${n}
@@ -107,7 +113,7 @@ export async function topRoutes(hours = 24, n = 10) {
            avg(l.latency_ms) AS avg_latency
     FROM analytics_requestlog l
     JOIN gateway_route r ON r.id = l.route_id
-    WHERE l.created_at >= ${since} AND l.route_id IS NOT NULL
+    WHERE l.created_at >= (${since}::timestamptz AT TIME ZONE 'UTC') AND l.route_id IS NOT NULL
     GROUP BY r.path_prefix
     ORDER BY total DESC
     LIMIT ${n}

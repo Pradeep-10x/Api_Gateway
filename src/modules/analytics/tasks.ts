@@ -1,13 +1,6 @@
 import { prisma } from "../../config/prisma";
 import type { RequestLogPayload } from "../../queues";
 
-export function percentile(values: number[], pct: number): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const k = Math.ceil((pct / 100) * sorted.length) - 1;
-  return Math.trunc(sorted[Math.max(0, Math.min(k, sorted.length - 1))]);
-}
-
 /** Persist one request log. Runs on the worker so the hot path only enqueues. */
 export async function writeRequestLog(payload: RequestLogPayload): Promise<void> {
   await prisma.requestLog.create({
@@ -35,6 +28,7 @@ interface GroupRow {
   error_count: bigint;
   rate_limited_count: bigint;
   avg_latency: number | null;
+  p95: number;
 }
 
 /**
@@ -43,6 +37,7 @@ interface GroupRow {
  */
 export async function rollupRequestStats(hours = 2): Promise<number> {
   const since = new Date(Date.now() - hours * 3600_000);
+  since.setUTCMinutes(0, 0, 0);
 
   const groups = await prisma.$queryRaw<GroupRow[]>`
     SELECT date_trunc('hour', created_at) AS bucket,
@@ -50,21 +45,15 @@ export async function rollupRequestStats(hours = 2): Promise<number> {
            count(*) AS total,
            count(*) FILTER (WHERE status_code >= 400) AS error_count,
            count(*) FILTER (WHERE rate_limited) AS rate_limited_count,
-           avg(latency_ms) AS avg_latency
+           avg(latency_ms) AS avg_latency,
+           percentile_disc(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
     FROM analytics_requestlog
-    WHERE created_at >= ${since}
+    WHERE created_at >= (${since}::timestamptz AT TIME ZONE 'UTC')
     GROUP BY 1, 2
   `;
 
   let written = 0;
   for (const row of groups) {
-    const bucketEnd = new Date(row.bucket.getTime() + 3600_000);
-    const latencyRows = await prisma.requestLog.findMany({
-      where: { createdAt: { gte: row.bucket, lt: bucketEnd }, routeId: row.route_id },
-      select: { latencyMs: true },
-    });
-    const p95 = percentile(latencyRows.map((r) => r.latencyMs), 95);
-
     const existing = await prisma.requestStat.findFirst({
       where: { bucket: row.bucket, routeId: row.route_id },
     });
@@ -73,7 +62,7 @@ export async function rollupRequestStats(hours = 2): Promise<number> {
       errorCount: Number(row.error_count),
       rateLimitedCount: Number(row.rate_limited_count),
       avgLatencyMs: row.avg_latency ?? 0,
-      p95LatencyMs: p95,
+      p95LatencyMs: row.p95,
     };
     if (existing) {
       await prisma.requestStat.update({ where: { id: existing.id }, data });
