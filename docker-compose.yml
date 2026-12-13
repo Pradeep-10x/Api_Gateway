@@ -38,6 +38,11 @@ services:
     entrypoint: ["bash", "/app/entrypoint.sh"]
     environment:
       RUN_MIGRATIONS: "1"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     ports:
       - "8000:8000"
 
@@ -50,7 +55,7 @@ services:
       redis:
         condition: service_healthy
       web:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   pgdata:

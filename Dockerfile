@@ -11,11 +11,11 @@ RUN apt-get update \
 
 # Install deps (dev deps included — needed to compile TypeScript).
 COPY package.json package-lock.json* ./
-RUN npm install
+RUN npm ci --include=dev
 
 COPY . .
 
-RUN npx prisma generate && npm run build
+RUN npm run build
 
 EXPOSE 8000
 

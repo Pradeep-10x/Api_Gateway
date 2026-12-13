@@ -25,3 +25,11 @@ export const env = {
   accessTokenTtlMin: parseInt(process.env.ACCESS_TOKEN_TTL_MIN ?? "30", 10),
   refreshTokenTtlDays: parseInt(process.env.REFRESH_TOKEN_TTL_DAYS ?? "7", 10),
 };
+
+if (env.isProd) {
+  for (const secret of [env.secretKey, env.sessionSecret]) {
+    if (env.secretKey === env.sessionSecret || secret.length < 32 || secret.startsWith("dev-")) {
+      throw new Error("Set SECRET_KEY and SESSION_SECRET to independent secrets of at least 32 characters.");
+    }
+  }
+}
