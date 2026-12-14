@@ -60,3 +60,8 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Gateway integration tests
+        run: npm test
+        env:
+          NODE_ENV: test
