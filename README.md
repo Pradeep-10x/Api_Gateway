@@ -1,6 +1,6 @@
 # Distributed Rate Limiter + API Gateway (Node/Express)
 
-A production-grade API gateway built with **Node.js + Express + TypeScript**. It sits in front of
+An API gateway built with **Node.js + Express + TypeScript**. It sits in front of
 upstream services and, for every request, **authenticates** (JWT for humans, API keys for
 machines), **rate-limits** each consumer using atomic Redis Lua scripts (token bucket + sliding
 window), **proxies** the request upstream, **logs** it asynchronously, and feeds an **analytics
@@ -101,7 +101,7 @@ auth (API key / JWT) → blocklist check (Redis) → rate limit (Redis Lua)
 Logging is enqueued to BullMQ so the proxy hot path never blocks on a DB write; the worker rolls raw
 logs into hourly `RequestStat` rows for the dashboard (every 5m) and runs the abuse sweep (every 2m).
 
-## Notes 
+## Notes
 
 - **Admin UI**: Prisma Studio for CRUD on services, routes, policies and
   rules. The read-only dashboards (overview, live logs, active blocks) are ported to EJS.
@@ -110,3 +110,35 @@ logs into hourly `RequestStat` rows for the dashboard (every 5m) and runs the ab
 - **OpenAPI/Swagger**: the drf-spectacular schema endpoints were not ported; see the API table above.
 - **Passwords** are hashed with bcrypt (not Django's PBKDF2), so re-seed users rather than importing
   the old password hashes.
+
+## Integration tests
+
+Use Node 22, an empty disposable PostgreSQL database and two dedicated Redis 7 databases.
+Export `DATABASE_URL`, `REDIS_URL` and `QUEUE_REDIS_URL` in the shell before running these
+commands. Tests start a gateway, an HTTP upstream and a BullMQ consumer. They write analytics,
+consume queued jobs and clear the loopback login quota. Keep them isolated from real traffic.
+
+```bash
+npm ci
+npm run prisma:migrate
+npm run build
+NODE_ENV=test npm test
+```
+
+## Deployment behavior
+
+- Use `/healthz` for process liveness. `/readyz` checks the route table and both Redis connections
+  with a two-second deadline. Monitor the worker separately for queue backlog and failed jobs.
+- Set `POSTGRES_WAIT_SECONDS` to bound the entrypoint's TCP wait (default 60 seconds).
+  With `RUN_MIGRATIONS=1`, migration failure stops startup.
+- In production set distinct random `SECRET_KEY` and `SESSION_SECRET` values of at least
+  32 characters. Serve the dashboard over HTTPS. Use the demo seed only in development.
+- Direct clients use their socket IP. Set `TRUST_PROXY` to the trusted reverse proxy addresses
+  or CIDRs behind your ingress. The gateway rebuilds forwarding and consumer identity headers.
+  It strips Authorization, X-API-Key and cookies before contacting upstreams.
+- API and staff sign-ins share 20 attempts per IP per rolling minute. A 429 includes
+  `Retry-After`. Failed password checks feed the credential-stuffing sweep.
+- Save the new refresh token after each exchange. Redis tracks consumed token IDs until expiry.
+  Losing these keys permits previously consumed tokens to be reused until they expire.
+- Proxy bodies are buffered up to 25 MiB in each direction. Compressed uploads return 415.
+  Encoded separators and dot segments return 400. Upstream responses exceeding the limit return 502.
